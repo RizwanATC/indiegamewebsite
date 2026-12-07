@@ -2311,14 +2311,32 @@
     if (state === 'title') {
       menu = column(
         [
-          { label: progress.unlocked > 1 ? 'CONTINUE' : 'PLAY', act: () => playOn(Math.min(progress.unlocked, LEVELS.length) - 1) },
-          { label: 'LEVELS', act: () => setState('levels') },
+          { label: 'STORY MODE', act: () => setState('chapters'), primary: true },
+          { label: 'LEVEL SELECT', act: () => setState('levels') },
           { label: 'SETTINGS', act: () => setState('settings') },
           { label: 'CREDITS', act: () => ((creditsFrom = 'title'), setState('credits')) },
         ],
         122,
       );
       if (newVersion) menu.push({ label: `NEW VERSION ${newVersion.version}: TAP TO DOWNLOAD`, act: openUpdate, x: 60, y: 2, w: W - 120, h: 18 });
+    } else if (state === 'chapters') {
+      const cw = 140;
+      menu = CHAPTER_INFO.map((c, i) => {
+        const open = c.first < progress.unlocked;
+        return {
+          chapter: i,
+          label: c.name,
+          x: 22 + i * (cw + 10),
+          y: 40,
+          w: cw,
+          h: 168,
+          disabled: !open,
+          act: () => open && playChapter(i),
+        };
+      });
+      const done = LEVELS.every((L) => progress.best[L.id]);
+      menu.push({ label: 'BACK', x: done ? 96 : W / 2 - 60, y: 222, w: 120, h: 24, act: () => setState('title'), back: true });
+      if (done) menu.push({ label: 'THE ENDING', x: 236, y: 222, w: 148, h: 24, act: () => playOn('ending', true) });
     } else if (state === 'levels') {
       const cw = 104;
       const chh = 44;
@@ -2416,9 +2434,9 @@
   const STORY = window.FOREST_LIAR_STORY || { cast: {}, scenes: [] };
   progress.seen = progress.seen || {};
   let story = null; // { scene, line, t, then }
-  function playOn(target) {
+  function playOn(target, force = false) {
     const go = () => (target === 'ending' ? ((endT = 0), setState('ending')) : startLevel(target));
-    const scene = STORY.scenes.find((sc) => sc.before === target && !progress.seen[sc.id]);
+    const scene = STORY.scenes.find((sc) => sc.before === target && (force || !progress.seen[sc.id]));
     if (!scene) return go();
     story = { scene, line: 0, t: 0, then: go };
     setState('story');
@@ -2439,6 +2457,87 @@
     story = null;
     then();
   }
+  // Story mode menu: one card per chapter. Picking a chapter replays its
+  // opening scene, then starts at its first level you haven't delivered yet.
+  const CHAPTER_INFO = [
+    { name: 'FRIENDLY FOREST', blurb: 'A nice walk. A friendly sign. What could go wrong?', cast: 'sign' },
+    { name: 'TRICKSTER GROVE', blurb: 'The trees here move the finish line.', cast: 'bush' },
+    { name: 'THE LAST JOKE', blurb: 'The whole forest wants to read your letter.', cast: 'tree_face' },
+  ].map((c, i) => {
+    const levels = LEVELS.map((L, j) => j).filter((j) => LEVELS[j].chapter === i);
+    return { ...c, levels, first: levels[0] };
+  });
+  function playChapter(i) {
+    const c = CHAPTER_INFO[i];
+    const next = c.levels.find((j) => j < progress.unlocked && !progress.best[LEVELS[j].id]);
+    const target = next != null ? next : c.first;
+    // The scene before this chapter's first level opens it (the final scene
+    // before level 12 also plays when you reach it in order).
+    const scene = STORY.scenes.find((sc) => sc.before === c.first);
+    if (!scene) return startLevel(target);
+    story = { scene, line: 0, t: 0, then: () => playOn(target) };
+    setState('story');
+  }
+  function drawChapterCard(m, active) {
+    const i = m.chapter;
+    const c = CHAPTER_INFO[i];
+    const dy = active ? -3 : 0;
+    const x = m.x;
+    const y = m.y + dy;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, m.w, m.h, 8);
+    ctx.fillStyle = '#13202a';
+    ctx.fill();
+    ctx.clip();
+    // Chapter backdrop as the card's picture.
+    const artH = 92;
+    const k = artH / H;
+    ctx.save();
+    ctx.translate(x + m.w / 2 - (W * k) / 2, y);
+    ctx.scale(k, k);
+    drawBackground(CHAPTER[i]);
+    ctx.restore();
+    const cs = c.cast;
+    const ks = Math.min(1.4, 62 / sh(cs));
+    spr(cs, x + m.w / 2 - sw(cs) / 2, y + artH - 2 - sh(cs), { sx: ks, sy: ks });
+    // Text panel.
+    ctx.fillStyle = 'rgba(19, 32, 42, 0.95)';
+    ctx.fillRect(x, y + artH, m.w, m.h - artH);
+    ctx.fillStyle = CHAPTER_COLORS[i];
+    ctx.fillRect(x, y + artH, m.w, 3);
+    text(`CHAPTER ${i + 1}`, x + 8, y + artH + 9, { color: CHAPTER_COLORS[i] });
+    text(c.name, x + 8, y + artH + 20, { scale: 1.4, color: '#fff6c2' });
+    wrap(c.blurb, 30).slice(0, 2).forEach((l, j) => text(l, x + 8, y + artH + 36 + j * 10, { color: '#cfe8d0', upper: false }));
+    const got = c.levels.filter((j) => progress.best[LEVELS[j].id]).length;
+    for (let j = 0; j < c.levels.length; j++) spr(j < got ? 'star' : 'star_off', x + 8 + j * 15, y + m.h - 20, { sx: 0.8, sy: 0.8 });
+    const status = m.disabled ? 'LOCKED' : got === c.levels.length ? 'REPLAY' : got ? 'CONTINUE' : 'START';
+    text(status, x + m.w - 8, y + m.h - 14, { align: 'right', color: m.disabled ? '#8a9aa6' : '#f7c948' });
+    if (m.disabled) {
+      ctx.fillStyle = 'rgba(19, 32, 42, 0.7)';
+      ctx.fillRect(x, y, m.w, m.h);
+      text('FINISH THE CHAPTER BEFORE', x + m.w / 2, y + artH / 2 + 18, { align: 'center', color: '#cfe8d0' });
+      spr('key', x + m.w / 2 - sw('key') / 2, y + artH / 2 - sh('key') / 2, { sx: 1.6, sy: 1.6 });
+    }
+    ctx.restore();
+    ctx.beginPath();
+    ctx.roundRect(x, y, m.w, m.h, 8);
+    ctx.lineWidth = active ? 2.5 : 1.5;
+    ctx.strokeStyle = active ? '#f7c948' : '#f4ecd2';
+    ctx.stroke();
+  }
+  function drawChapters() {
+    cam.x = (performance.now() / 60) % 4000;
+    cam.y = 0;
+    drawBackground(CHAPTER[0]);
+    ctx.fillStyle = 'rgba(19, 32, 42, 0.45)';
+    ctx.fillRect(0, 0, W, H);
+    text('STORY MODE', W / 2, 10, { align: 'center', scale: 2, color: '#fff6c2' });
+    text('Pip the raccoon has one letter to deliver. The forest has other plans.', W / 2, 26, { align: 'center', color: '#cfe8d0', upper: false });
+    cam.x = 0;
+    drawMenuItems();
+  }
+
   const SKIP = { x: W - 66, y: 6, w: 60, h: 18 };
   function drawStory() {
     const sc = story.scene;
@@ -2739,6 +2838,7 @@
   function drawMenuItems() {
     menu.forEach((m, i) => {
       if (m.level != null) return drawLevelCard(m, i === focus);
+      if (m.chapter != null) return drawChapterCard(m, i === focus);
       woodButton(m.x, m.y, m.w, m.h, m.label, i === focus, { disabled: m.disabled, small: m.h < 24 });
     });
   }
@@ -2947,6 +3047,7 @@
     else if (state === 'complete') drawComplete();
     else if (state === 'ending') drawEnding();
     else if (state === 'story') drawStory();
+    else if (state === 'chapters') drawChapters();
   }
 
   let last = performance.now();
