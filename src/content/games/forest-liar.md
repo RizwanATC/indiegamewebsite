@@ -22,7 +22,7 @@ downloadUrl: "/downloads/forest-liar.apk"
 downloadType: "apk"
 downloadSource: "official"
 apkVersion: "1.1.0"
-apkSha256: "df8795b8e61c6fa78db20ce3cd3e1c819a70a8c3d413f85f78f8590ea9011cb6"
+apkSha256: "4abac62a6a9f897709c85114b909c01eec1fdc89e15ba41fd82b965e84833841"
 controls:
   - input: "Touch: on-screen pad"
     action: "Left / right on the d-pad, big JUMP button (hold to jump higher)"

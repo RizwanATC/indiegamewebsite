@@ -2309,16 +2309,25 @@
   function buildMenu() {
     const onOff = (v) => (v ? 'ON' : 'OFF');
     if (state === 'title') {
+      const fresh = !Object.keys(progress.best).length;
       menu = column(
         [
-          { label: 'STORY MODE', act: () => setState('chapters'), primary: true },
-          { label: 'LEVEL SELECT', act: () => setState('levels') },
+          { label: fresh ? 'START STORY' : 'CONTINUE', act: () => playOn(nextLevel()), primary: true },
+          { label: 'WORLD MAP', act: () => setState('map') },
+          { label: 'CHAPTERS', act: () => setState('chapters') },
           { label: 'SETTINGS', act: () => setState('settings') },
           { label: 'CREDITS', act: () => ((creditsFrom = 'title'), setState('credits')) },
         ],
-        122,
+        104,
+        150,
+        22,
+        5,
       );
       if (newVersion) menu.push({ label: `NEW VERSION ${newVersion.version}: TAP TO DOWNLOAD`, act: openUpdate, x: 60, y: 2, w: W - 120, h: 18 });
+    } else if (state === 'map') {
+      menu = MAP_NODES.map((n, i) => ({ node: i, label: LEVELS[i].id, x: n.x - 12, y: n.y - 12, w: 24, h: 24, disabled: i >= progress.unlocked, act: () => i < progress.unlocked && playOn(i) }));
+      menu.push({ label: 'BACK', x: 8, y: 6, w: 76, h: 20, act: () => setState('title'), back: true });
+      menu.push({ label: 'PLAY', mapPlay: true, x: W - 120, y: 216, w: 98, h: 26, act: () => playOn(mapPip.i) });
     } else if (state === 'chapters') {
       const cw = 140;
       menu = CHAPTER_INFO.map((c, i) => {
@@ -2411,6 +2420,15 @@
   }
 
   function setState(s) {
+    if (s === 'map') {
+      state = s;
+      buildMenu();
+      focus = nextLevel();
+      mapPip.i = focus;
+      clearInput();
+      updateChrome();
+      return;
+    }
     if (s === 'levels') {
       focus = 0;
       state = s;
@@ -2535,6 +2553,172 @@
     text('STORY MODE', W / 2, 10, { align: 'center', scale: 2, color: '#fff6c2' });
     text('Pip the raccoon has one letter to deliver. The forest has other plans.', W / 2, 26, { align: 'center', color: '#cfe8d0', upper: false });
     cam.x = 0;
+    drawMenuItems();
+  }
+
+  // ------------------------------------------------------- courier & map --
+  // Experience: each delivered level gives XP from its best score (up to 500).
+  const RANKS = [
+    [0, 'NEW COURIER'],
+    [4, 'FOREST RUNNER'],
+    [8, 'TRICK SPOTTER'],
+    [12, 'MASTER COURIER'],
+  ];
+  function courier() {
+    const done = LEVELS.filter((L) => progress.best[L.id]);
+    const xp = done.reduce((t, L) => t + Math.round((progress.best[L.id].score || 0) / 20), 0);
+    let lv = 1;
+    let need = 200;
+    let rest = xp;
+    while (rest >= need) (rest -= need), lv++, (need += 100);
+    const rank = RANKS.filter((r) => done.length >= r[0]).pop()[1];
+    return { xp, lv, into: rest, need, rank, letters: done.length };
+  }
+  /** The first unlocked level not yet delivered (or the last unlocked one). */
+  function nextLevel() {
+    for (let i = 0; i < Math.min(progress.unlocked, LEVELS.length); i++) if (!progress.best[LEVELS[i].id]) return i;
+    return Math.min(progress.unlocked, LEVELS.length) - 1;
+  }
+  function xpBar(x, y, w, c) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, 7, 3.5);
+    ctx.fillStyle = '#0b141b';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(x, y, Math.max(7, (w * c.into) / c.need), 7, 3.5);
+    ctx.fillStyle = '#8cc63e';
+    ctx.fill();
+  }
+  function drawCourierCard(x, y, w, h) {
+    const c = courier();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fillStyle = 'rgba(19, 32, 42, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#f7c948';
+    ctx.stroke();
+    // Pip's badge.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + 22, y + 22, 15, 0, Math.PI * 2);
+    ctx.fillStyle = '#6ecefe';
+    ctx.fill();
+    ctx.clip();
+    spr('pip_idle', x + 22 - sw('pip_idle') / 2, y + 8);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(x + 22, y + 22, 15, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#f7c948';
+    ctx.stroke();
+    text('COURIER PIP', x + 42, y + 9, { color: '#fff6c2', scale: 1.2 });
+    text(c.rank, x + 42, y + 22, { color: '#f7c948' });
+    text(`LV ${c.lv}`, x + 8, y + 44, { color: '#fff6c2', scale: 1.4 });
+    text(`${c.into}/${c.need} XP`, x + w - 8, y + 46, { align: 'right', color: '#cfe8d0' });
+    xpBar(x + 8, y + 58, w - 16, c);
+    spr('letter', x + 8, y + 72);
+    text(`LETTERS ${c.letters}/${LEVELS.length}`, x + 24, y + 74, { color: '#f4ecd2' });
+    spr('star', x + 8, y + 88, { sx: 0.7, sy: 0.7, ox: 0, oy: 0 });
+    text(`TOTAL XP ${c.xp}`, x + 24, y + 90, { color: '#f4ecd2' });
+    text(`DEATHS ${progress.totalDeaths}`, x + 24, y + 106, { color: '#f39a3d' });
+    spr('fx_spark', x + 7, y + 103, { sx: 0.55, sy: 0.55, ox: 0, oy: 0 });
+  }
+
+  // World map: the 12 levels on one winding trail through the three chapters.
+  const MAP_NODES = LEVELS.map((L, i) => ({ x: Math.round(30 + i * 37), y: Math.round(118 + Math.sin(i * 1.15 + 0.4) * 42) }));
+  const mapPip = { i: 0, x: MAP_NODES[0].x, y: MAP_NODES[0].y };
+  function drawMap() {
+    const t = performance.now() / 1000;
+    // Three regions side by side, each with its chapter's sky and forest.
+    CHAPTER_INFO.forEach((c, k) => {
+      const a = k === 0 ? 0 : (MAP_NODES[c.first - 1].x + MAP_NODES[c.first].x) / 2;
+      const last = c.levels[c.levels.length - 1];
+      const b = last >= LEVELS.length - 1 ? W : (MAP_NODES[last].x + MAP_NODES[last + 1].x) / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(a, 0, b - a, H);
+      ctx.clip();
+      cam.x = k * 900;
+      cam.y = 0;
+      drawBackground(CHAPTER[k]);
+      ctx.restore();
+      text(`${k + 1}. ${c.name}`, (a + b) / 2, 34, { align: 'center', color: CHAPTER_COLORS[k] });
+    });
+    cam.x = 0;
+    // Trail.
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const trail = (upTo, color, width, dash) => {
+      ctx.beginPath();
+      ctx.moveTo(MAP_NODES[0].x, MAP_NODES[0].y);
+      for (let i = 1; i <= upTo; i++) {
+        const p = MAP_NODES[i - 1];
+        const q = MAP_NODES[i];
+        ctx.bezierCurveTo((p.x + q.x) / 2, p.y, (p.x + q.x) / 2, q.y, q.x, q.y);
+      }
+      ctx.setLineDash(dash);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+    trail(LEVELS.length - 1, 'rgba(19, 32, 42, 0.55)', 7, []);
+    trail(LEVELS.length - 1, '#e9d6a5', 4, []);
+    trail(Math.max(0, Math.min(progress.unlocked, LEVELS.length) - 1), '#f7c948', 4, [5, 4]);
+    ctx.restore();
+    // The mailbox waits after the last stop.
+    const end = MAP_NODES[LEVELS.length - 1];
+    stand('mailbox', end.x + 22, end.y + 8);
+    // Stops.
+    MAP_NODES.forEach((n, i) => {
+      const L = LEVELS[i];
+      const locked = i >= progress.unlocked;
+      const done = !!progress.best[L.id];
+      const active = menu[focus] && menu[focus].node === i;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, active ? 12 : 10.5, 0, Math.PI * 2);
+      ctx.fillStyle = locked ? '#5d6b75' : CHAPTER_COLORS[L.chapter];
+      ctx.fill();
+      ctx.lineWidth = active ? 3 : 2;
+      ctx.strokeStyle = active ? '#fff6c2' : '#13202a';
+      ctx.stroke();
+      if (locked) spr('key', n.x - sw('key') * 0.3, n.y - sh('key') * 0.3, { sx: 0.6, sy: 0.6, ox: 0, oy: 0 });
+      else text(String(i + 1), n.x, n.y - 4, { align: 'center', color: '#13202a', outline: null, scale: 1.2 });
+      if (done) spr('star', n.x + 3, n.y - 18, { sx: 0.6, sy: 0.6, ox: 0, oy: 0 });
+    });
+    // Pip walks to the selected (unlocked) stop.
+    const sel = menu[focus] && menu[focus].node != null ? menu[focus].node : mapPip.i;
+    if (sel < progress.unlocked) mapPip.i = sel;
+    const goal = MAP_NODES[mapPip.i];
+    mapPip.x += (goal.x - mapPip.x) * 0.15;
+    mapPip.y += (goal.y - mapPip.y) * 0.15;
+    const moving = Math.abs(goal.x - mapPip.x) > 1;
+    const frame = moving ? ['pip_walk', 'pip_run', 'pip_run2', 'pip_stride'][Math.floor(t * 10) % 4] : Math.floor(t * 1.6) % 2 ? 'pip_idle2' : 'pip_idle';
+    stand(frame, mapPip.x, mapPip.y - 12 - Math.abs(Math.sin(t * 3)) * (moving ? 0 : 1.5), { flip: goal.x < mapPip.x - 1, sx: 0.8, sy: 0.8 });
+    // Header.
+    text('WORLD MAP', W / 2, 9, { align: 'center', scale: 1.8, color: '#fff6c2' });
+    const c = courier();
+    text(`LV ${c.lv}  ${c.rank}`, W - 10, 8, { align: 'right', color: '#f7c948' });
+    xpBar(W - 110, 20, 100, c);
+    // Info panel for the selected stop.
+    const i = menu[focus] && menu[focus].node != null ? menu[focus].node : mapPip.i;
+    const L = LEVELS[i];
+    const best = progress.best[L.id];
+    const locked = i >= progress.unlocked;
+    ctx.beginPath();
+    ctx.roundRect(10, 200, W - 20, 62, 8);
+    ctx.fillStyle = 'rgba(19, 32, 42, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = CHAPTER_COLORS[L.chapter];
+    ctx.stroke();
+    text(`${L.id}  ${L.name}`, 22, 209, { scale: 1.5, color: '#fff6c2' });
+    text(L.tagline || '', 22, 226, { color: '#cfe8d0' });
+    if (locked) text('LOCKED: DELIVER THE STOP BEFORE THIS ONE', 22, 243, { color: '#8a9aa6' });
+    else if (best) text(`BEST ${fmtTime(best.time)}   ${best.deaths} DEATHS   +${Math.round(best.score / 20)} XP`, 22, 243, { color: '#8cc63e' });
+    else text('NOT DELIVERED YET', 22, 243, { color: '#f39a3d' });
+    if (!locked) woodButton(W - 120, 216, 98, 26, best ? 'REPLAY' : 'PLAY', !!(menu[focus] && menu[focus].mapPlay));
     drawMenuItems();
   }
 
@@ -2820,11 +3004,10 @@
     // Logo, straight from the asset sheet.
     const wob = Math.round(Math.sin(t * 2) * 2);
     spr('logo', W / 2 - sw('logo') / 2, 10 + wob);
-    text('NOTHING HERE IS SAFE.', W / 2, 74, { align: 'center', scale: 2, color: '#fff6c2' });
-    text('AN INDIE/24 GAME', W / 2, 94, { align: 'center', color: '#13202a', outline: '#d7f1f9' });
+    text('NOTHING HERE IS SAFE.', W / 2, 74, { align: 'center', scale: 1.6, color: '#fff6c2' });
+    drawCourierCard(12, 104, 146, 118);
     text(`V${VERSION}`, W - 4, H - 10, { align: 'right', color: '#fff6c2' });
-    if (progress.totalDeaths) text(`TOTAL DEATHS ${progress.totalDeaths}`, 4, H - 10, { color: '#fff6c2' });
-    drawBoard(336, 118, 136, 5);
+    drawBoard(330, 104, 140, 5);
   }
 
   function drawPanel(x, y, w, h) {
@@ -2839,6 +3022,7 @@
     menu.forEach((m, i) => {
       if (m.level != null) return drawLevelCard(m, i === focus);
       if (m.chapter != null) return drawChapterCard(m, i === focus);
+      if (m.node != null || m.mapPlay) return;
       woodButton(m.x, m.y, m.w, m.h, m.label, i === focus, { disabled: m.disabled, small: m.h < 24 });
     });
   }
@@ -3036,7 +3220,7 @@
     if (state === 'title') {
       drawTitle();
       drawMenuItems();
-      if (!audio || audio.state !== 'running') text('TAP OR PRESS ANY KEY FOR SOUND', W / 2, 104, { align: 'center', color: '#13202a', outline: '#d7f1f9' });
+      if (!audio || audio.state !== 'running') text('TAP OR PRESS ANY KEY FOR SOUND', W / 2, 90, { align: 'center', color: '#13202a', outline: '#d7f1f9' });
     } else if (state === 'levels') drawLevels();
     else if (state === 'settings') drawSettings();
     else if (state === 'credits') drawCredits();
@@ -3048,6 +3232,7 @@
     else if (state === 'ending') drawEnding();
     else if (state === 'story') drawStory();
     else if (state === 'chapters') drawChapters();
+    else if (state === 'map') drawMap();
   }
 
   let last = performance.now();
