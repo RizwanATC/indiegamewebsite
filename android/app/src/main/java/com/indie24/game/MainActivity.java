@@ -61,6 +61,11 @@ public class MainActivity extends Activity {
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
         setContentView(webView);
+        // Hardware keyboards and gamepads only reach the game when the
+        // WebView holds focus.
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
+        webView.requestFocus();
 
         if (savedInstanceState != null) webView.restoreState(savedInstanceState);
         else webView.loadUrl("file:///android_asset/index.html");
@@ -111,6 +116,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         webView.onResume();
+        webView.requestFocus();
         hideSystemBars();
     }
 

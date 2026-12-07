@@ -604,16 +604,36 @@
     ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
     Space: 'jump', KeyW: 'jump', ArrowUp: 'jump', KeyZ: 'jump', KeyK: 'jump',
   };
+  // Android WebViews (and some emulators) often send hardware keys with an
+  // empty or "Unidentified" e.code, so fall back to e.key, then keyCode.
+  const KEY_TO_CODE = {
+    ArrowLeft: 'ArrowLeft', Left: 'ArrowLeft', ArrowRight: 'ArrowRight', Right: 'ArrowRight',
+    ArrowUp: 'ArrowUp', Up: 'ArrowUp', ArrowDown: 'ArrowDown', Down: 'ArrowDown',
+    ' ': 'Space', Spacebar: 'Space', Enter: 'Enter', Escape: 'Escape', Esc: 'Escape', Tab: 'Tab',
+    Backspace: 'Backspace', GoBack: 'Escape',
+  };
+  const KEYCODE_TO_CODE = { 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 32: 'Space', 13: 'Enter', 27: 'Escape', 9: 'Tab', 8: 'Backspace' };
+  function codeOf(e) {
+    if (e.code && e.code !== 'Unidentified') return e.code;
+    if (e.key in KEY_TO_CODE) return KEY_TO_CODE[e.key];
+    if (e.key && /^[a-z]$/i.test(e.key)) return 'Key' + e.key.toUpperCase();
+    const k = e.keyCode || e.which;
+    if (k in KEYCODE_TO_CODE) return KEYCODE_TO_CODE[k];
+    if (k >= 65 && k <= 90) return 'Key' + String.fromCharCode(k);
+    return '';
+  }
   addEventListener('keydown', (e) => {
     unlockAudio();
-    if (e.repeat && !(e.code in KEYMAP)) return;
-    if (e.code in KEYMAP || /^(Escape|KeyP|KeyR|KeyM|Enter|ArrowDown|KeyS|Tab)$/.test(e.code)) {
-      if (e.code !== 'Tab') e.preventDefault();
+    const code = codeOf(e);
+    if (!code) return;
+    if (e.repeat && !(code in KEYMAP)) return;
+    if (code in KEYMAP || /^(Escape|KeyP|KeyR|KeyM|Enter|ArrowDown|KeyS|Tab)$/.test(code)) {
+      if (code !== 'Tab') e.preventDefault();
     }
-    if (!e.repeat) onKey(e.code);
-    keys.add(e.code);
+    if (!e.repeat) onKey(code);
+    keys.add(code);
   });
-  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('keyup', (e) => keys.delete(codeOf(e)));
 
   /** Drop every held input: on blur, pause, death and level changes. */
   function clearInput() {
